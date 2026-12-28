@@ -84,7 +84,9 @@ curl -fsS http://localhost:8787/oauth/register \
 
 Copy the returned `client_id` into the prompt in the next step. For an
 access token only, register with `"grant_types": ["authorization_code"]`.
-Omitting scopes registers no permissions.
+Omitting scopes registers no permissions. If a client created earlier returns
+`invalid_scope`, [review its registered scopes](deployment.md#review-existing-client-scopes)
+before retrying.
 
 ## Sign in and approve
 

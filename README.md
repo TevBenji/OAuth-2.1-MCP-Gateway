@@ -46,6 +46,10 @@ active member of the gateway's tenant. Dashboard administrators are assigned
 separately through `DASHBOARD_ADMIN_USER_IDS`. See the
 [account setup instructions](docs/quickstart.md#grant-access).
 
+**Upgrading an existing installation?** [Review client scopes](docs/deployment.md#review-existing-client-scopes)
+before rollout. Registrations with no scopes need an explicit grant before
+they can request permissions.
+
 Register a client with read scopes for the local example.
 
 ```bash

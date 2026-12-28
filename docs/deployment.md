@@ -89,6 +89,43 @@ RETURNING user_id, tenant_id, dashboard_user_id, status;
 
 Use the gateway's configured `TENANT_ID` and the tenant user's `users.user_id`. To stop new approvals and token exchanges for a member, deactivate the tenant user or remove the link. Existing access tokens can remain usable until expiry.
 
+## Review existing client scopes
+
+Before upgrading, check clients registered without a `scope` field, including
+clients created with older quickstart examples. Migration `0004` preserves
+their registrations. A client with no registered scopes receives
+`invalid_scope` when it requests any permission, even if the user has an
+active membership. Linking an account does not change client permissions.
+
+In PostgreSQL, replace `TENANT_ID` with the gateway's configured tenant
+(`default` in local Compose). Review each application's owner and callback
+before granting it any scopes.
+
+```sql
+SELECT client_id, client_name, redirect_uris, status
+FROM oauth_clients
+WHERE tenant_id = 'TENANT_ID' AND (scope IS NULL OR btrim(scope) = '');
+```
+
+For each approved client, replace `VERIFIED_CLIENT_ID` and `TENANT_ID` below.
+Set the space-separated list to the exact scopes you approved. This example
+uses the two read scopes required by the `/mcp/:serverId/*` route.
+
+```sql
+UPDATE oauth_clients
+SET scope = 'mcp:tools:read mcp:resources:read', updated_at = now()
+WHERE tenant_id = 'TENANT_ID'
+  AND client_id = 'VERIFIED_CLIENT_ID'
+  AND status = 'active'
+  AND (scope IS NULL OR btrim(scope) = '')
+RETURNING client_id, tenant_id, scope;
+```
+
+Confirm that exactly one row was returned. If no row was updated, check the
+tenant, client status and current registration before retrying. Start a new
+authorization request with the approved scopes and complete browser consent.
+Leave unapproved clients unchanged.
+
 ## Production Notes
 
 - Generate a **separate secret** with `openssl rand -base64 48` for each of `JWT_SECRET`, `ADMIN_TOKEN`, and `BETTER_AUTH_SECRET`. Never reuse the Compose defaults.
