@@ -5,7 +5,7 @@
  * request deletes the row wins, every other request sees null.
  */
 import { and, eq, lt } from 'drizzle-orm';
-import { authorizationCodes, type Db } from '@oauth-mcp-gateway/db';
+import { authorizationCodes, authorizationRequests, type Db } from '@oauth-mcp-gateway/db';
 
 // Authorization code data with PKCE support
 export interface AuthorizationCodeData {
@@ -18,50 +18,11 @@ export interface AuthorizationCodeData {
   challengeMethod?: string;
 }
 
-// Authorization code storage interface
-export interface AuthorizationCodeStorage {
-  storeCode(
-    code: string,
-    clientId: string,
-    redirectUri: string,
-    userId: string,
-    scopes: string[],
-    expiresAt: number,
-    codeChallenge?: string,
-    challengeMethod?: string
-  ): Promise<void>;
-
-  retrieveAndDeleteCode(code: string): Promise<AuthorizationCodeData | null>;
-}
-
-export class PgAuthorizationCodeStorage implements AuthorizationCodeStorage {
+export class PgAuthorizationCodeStorage {
   constructor(
     private db: Db,
     private tenantId: string = 'default'
   ) {}
-
-  async storeCode(
-    code: string,
-    clientId: string,
-    redirectUri: string,
-    userId: string,
-    scopes: string[],
-    expiresAt: number,
-    codeChallenge?: string,
-    challengeMethod?: string
-  ): Promise<void> {
-    await this.db.insert(authorizationCodes).values({
-      code,
-      clientId,
-      userId,
-      tenantId: this.tenantId,
-      redirectUri,
-      scope: scopes.join(' '),
-      codeChallenge: codeChallenge ?? null,
-      codeChallengeMethod: (challengeMethod as 'S256' | undefined) ?? 'S256',
-      expiresAt: new Date(expiresAt),
-    });
-  }
 
   async retrieveAndDeleteCode(code: string): Promise<AuthorizationCodeData | null> {
     try {
@@ -97,6 +58,7 @@ export class PgAuthorizationCodeStorage implements AuthorizationCodeStorage {
 
   /** Delete expired codes; called by the periodic cleanup job. */
   async cleanupExpiredCodes(): Promise<number> {
+    await this.db.delete(authorizationRequests).where(lt(authorizationRequests.expiresAt, new Date()));
     const rows = await this.db
       .delete(authorizationCodes)
       .where(lt(authorizationCodes.expiresAt, new Date()))

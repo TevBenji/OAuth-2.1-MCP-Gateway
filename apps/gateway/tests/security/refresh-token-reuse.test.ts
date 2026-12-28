@@ -7,7 +7,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { refreshTokens } from '@oauth-mcp-gateway/db';
+import { refreshTokens, oauthClients, users } from '@oauth-mcp-gateway/db';
 import app from '../../src/index';
 import { AuditService } from '../../src/services/security/audit';
 import { PgRefreshTokenStorage } from '../../src/storage/pg-refresh-token-storage';
@@ -27,6 +27,26 @@ const refresh = (refreshToken: string, clientId: string) =>
 const allRows = () => getTestDb().db.select().from(refreshTokens);
 
 describe('Refresh token rotation families', () => {
+  it('does not refresh a grant without a linked tenant member', async () => {
+    const client = await registerTestClient(testEnv);
+    const storage = new PgRefreshTokenStorage(testEnv.DB);
+    await storage.storeRefreshToken('unlinked-token', 'access', client.client_id, 'unlinked-user',
+      ['mcp:tools:read'], Date.now() + 60_000);
+    const response = await refresh('unlinked-token', client.client_id);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: 'invalid_grant' });
+  });
+
+  it.each(['client', 'scopes', 'user'])('rechecks the %s on refresh', async change => {
+    const flow = await completeOAuthFlow(testEnv);
+    if (change === 'client') await testEnv.DB.update(oauthClients).set({ status: 'inactive' });
+    if (change === 'scopes') await testEnv.DB.update(oauthClients).set({ scope: 'mcp:tools:read' });
+    if (change === 'user') await testEnv.DB.update(users).set({ status: 'suspended' });
+    const response = await refresh(flow.refresh_token!, flow.client.client_id);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: 'invalid_grant' });
+  });
+
   it('keeps one family across a chain of rotations', async () => {
     const flow = await completeOAuthFlow(testEnv);
 

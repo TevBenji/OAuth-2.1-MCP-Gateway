@@ -3,6 +3,7 @@
  * The service token never reaches the browser.
  */
 import 'server-only';
+import { getSession, isDashboardAdministrator } from './auth';
 
 const GATEWAY_URL = process.env.GATEWAY_URL ?? 'http://localhost:8787';
 const ADMIN_TOKEN = process.env.GATEWAY_ADMIN_TOKEN ?? '';
@@ -18,6 +19,11 @@ export class GatewayError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  // Server actions can be invoked directly, outside the page middleware.
+  const session = await getSession();
+  if (!session || !isDashboardAdministrator(session.user.id)) {
+    throw new GatewayError(403, 'Dashboard administrator access required');
+  }
   const res = await fetch(`${GATEWAY_URL}/admin/api${path}`, {
     ...init,
     headers: {

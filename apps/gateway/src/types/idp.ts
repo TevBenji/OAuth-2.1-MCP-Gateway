@@ -159,7 +159,7 @@ export interface IdPAuthRequest {
 
   // PKCE for OIDC
   code_challenge?: string;
-  code_challenge_method?: 'S256' | 'plain';
+  code_challenge_method?: 'S256';
 }
 
 /**

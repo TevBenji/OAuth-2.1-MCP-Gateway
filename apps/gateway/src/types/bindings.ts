@@ -11,6 +11,7 @@ import type { KVLike } from '../lib/memory-kv';
 export interface Bindings {
   ENVIRONMENT: 'development' | 'staging' | 'production';
   JWT_ISSUER: string;
+  BETTER_AUTH_URL: string;
   JWT_SECRET: string;
   JWT_ALGORITHM?: string;
   TENANT_ID?: string;

@@ -1,10 +1,8 @@
 'use server';
 
-import { requireSession } from '@/lib/auth';
 import { gateway, type ClientRegistration } from '@/lib/gateway';
 
 export async function createTenant(body: { name: string; domain: string; description?: string }) {
-  await requireSession();
   return gateway.tenants.create(body);
 }
 
@@ -28,12 +26,10 @@ export async function updateTenant(
     };
   }
 ) {
-  await requireSession();
   return gateway.tenants.update(tenantId, body);
 }
 
 export async function deleteTenant(tenantId: string) {
-  await requireSession();
   return gateway.tenants.remove(tenantId);
 }
 
@@ -42,14 +38,13 @@ export async function createClient(
   body: {
     client_name: string;
     redirect_uris: string[];
+    scope?: string;
     token_endpoint_auth_method: string;
   }
 ): Promise<ClientRegistration> {
-  await requireSession();
   return gateway.clients.create(tenantId, body);
 }
 
 export async function deleteClient(tenantId: string, clientId: string) {
-  await requireSession();
   return gateway.clients.remove(tenantId, clientId);
 }

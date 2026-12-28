@@ -6,6 +6,7 @@
  */
 
 import { z } from 'zod';
+import { isValidCodeChallenge } from '../services/oauth/pkce';
 
 // OAuth 2.1 Authorization Request (RFC 6749 + RFC 8252)
 export const AuthorizeRequestSchema = z.object({
@@ -15,7 +16,7 @@ export const AuthorizeRequestSchema = z.object({
   scope: z.string().optional(),
   state: z.string().min(1),
   // PKCE parameters (RFC 7636) - mandatory in OAuth 2.1
-  code_challenge: z.string().min(43).max(128),
+  code_challenge: z.string().refine(isValidCodeChallenge),
   code_challenge_method: z.literal('S256'),
   // Resource Indicators (RFC 8707)
   resource: z.string().url().optional(),

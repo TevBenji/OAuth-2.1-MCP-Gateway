@@ -39,8 +39,7 @@ export default function SignUpPage() {
         <CardHeader className='pb-6'>
           <CardTitle>Create account</CardTitle>
           <CardDescription>
-            Set up the admin account for your MCP Gateway. Disable sign-up
-            (DASHBOARD_ALLOW_SIGNUP=false) once your team is on board.
+            Ask your administrator to grant access after you create your account.
           </CardDescription>
         </CardHeader>
         <CardContent>

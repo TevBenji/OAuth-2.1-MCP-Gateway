@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { toast } from 'sonner';
@@ -10,8 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 
 function SignInForm() {
-  const router = useRouter();
   const searchParams = useSearchParams();
+  const requestId = searchParams.get('request');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -25,14 +25,26 @@ function SignInForm() {
       toast.error(error.message ?? 'Sign in failed');
       return;
     }
-    router.push(searchParams.get('redirect') ?? '/dashboard');
+    const destination = searchParams.get('redirect') ?? '';
+    if (requestId) {
+      window.location.replace(`/oauth/consent?request=${encodeURIComponent(requestId)}`);
+    } else {
+      const allowed = /^\/(dashboard|onboarding)(\/[a-zA-Z0-9_-]+)*$/.test(destination);
+      window.location.replace(allowed ? destination : '/dashboard');
+    }
   }
 
   return (
     <Card className='w-full max-w-md' padding='lg'>
       <CardHeader className='pb-6'>
         <CardTitle>Sign in</CardTitle>
-        <CardDescription>Access your MCP Gateway dashboard</CardDescription>
+        <CardDescription>
+          {requestId
+            ? 'Sign in to review the requested access.'
+            : searchParams.get('access') === 'denied'
+              ? 'This account does not have dashboard administrator access.'
+              : 'Access your MCP Gateway dashboard'}
+        </CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={handleSubmit} className='space-y-4'>

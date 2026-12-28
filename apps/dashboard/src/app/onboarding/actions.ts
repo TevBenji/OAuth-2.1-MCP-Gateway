@@ -1,21 +1,19 @@
 'use server';
 
-import { requireSession } from '@/lib/auth';
 import { gateway, type ClientRegistration } from '@/lib/gateway';
 
 export async function registerOnboardingClient(body: {
   client_name: string;
   redirect_uris: string[];
+  scope?: string;
   token_endpoint_auth_method: string;
 }): Promise<ClientRegistration> {
-  await requireSession();
   return gateway.clients.create('default', body);
 }
 
 export async function registerOnboardingServers(
   servers: { name: string; endpoint: string }[]
 ) {
-  await requireSession();
   for (const server of servers) {
     await gateway.servers.create('default', {
       name: server.name,

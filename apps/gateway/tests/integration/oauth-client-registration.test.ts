@@ -12,6 +12,18 @@ import { makeTestEnv } from '../helpers/env';
 const testEnv = makeTestEnv();
 
 describe('OAuth Client Registration Integration', () => {
+  it.each([
+    { redirect_uris: ['javascript:invalid'] },
+    { redirect_uris: ['https://client.example.com/callback'], scope: 'read\twrite' },
+  ])('validates dashboard client metadata before saving it', async registration => {
+    const response = await app.request('/admin/api/tenants/default/clients', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${testEnv.ADMIN_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(registration),
+    }, testEnv);
+    expect(response.status).toBe(400);
+  });
+
   // Registration is single-tenant: the tenant comes from the server-side
   // TENANT_ID env ('default', seeded by the global test setup), never from
   // client-supplied headers.

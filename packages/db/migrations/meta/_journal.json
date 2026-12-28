@@ -29,6 +29,13 @@
       "when": 1786248928903,
       "tag": "0003_lonely_devos",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798427561641,
+      "tag": "0004_authorization_requests",
+      "breakpoints": true
     }
   ]
 }

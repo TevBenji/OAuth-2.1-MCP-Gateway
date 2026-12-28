@@ -22,6 +22,7 @@ auditService.attachDatabase(db);
 const env: Bindings = {
   ENVIRONMENT: config.ENVIRONMENT,
   JWT_ISSUER: config.JWT_ISSUER,
+  BETTER_AUTH_URL: config.BETTER_AUTH_URL,
   JWT_SECRET: config.JWT_SECRET,
   TENANT_ID: config.TENANT_ID,
   CORS_ORIGINS: config.CORS_ORIGINS,
