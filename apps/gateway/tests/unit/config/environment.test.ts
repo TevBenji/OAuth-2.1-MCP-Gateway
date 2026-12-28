@@ -5,11 +5,42 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { loadConfig } from '../../../src/config';
 import { loadEnvironmentConfig, validateEnvironment, getTenantConfig } from '@/config/environment';
 import type { Bindings } from '@/types/bindings';
 import { makeTestEnv } from '../../helpers/env';
 
 describe('Environment Configuration', () => {
+  it('normalizes the dashboard address and uses a local fallback only in development', () => {
+    const settings = { DATABASE_URL: 'postgres://localhost/test', JWT_SECRET: 'test-only' };
+    expect(loadConfig({ ...settings, BETTER_AUTH_URL: '  ' }).BETTER_AUTH_URL)
+      .toBe('http://localhost:3000');
+    expect(loadConfig({ ...settings, BETTER_AUTH_URL: '  https://dashboard.example.com ' }).BETTER_AUTH_URL)
+      .toBe('https://dashboard.example.com');
+  });
+
+  it.each([undefined, '  ', 'http://localhost:3000', 'http://dashboard.example.com'])(
+    'requires a public HTTPS dashboard URL in production (%s)', dashboardUrl => {
+      expect(() => loadConfig({
+        ENVIRONMENT: 'production',
+        DATABASE_URL: 'postgres://localhost/test',
+        JWT_SECRET: 'test-only-production-length-signing-key',
+        ADMIN_TOKEN: 'test-only',
+        BETTER_AUTH_URL: dashboardUrl,
+      })).toThrow('Invalid configuration');
+    }
+  );
+
+  it.each(['invalid', 'http://outside.example.com', 'https://user:secret@dashboard.example.com'])(
+    'rejects an invalid dashboard origin on startup (%s)', dashboardUrl => {
+      expect(() => loadConfig({
+        DATABASE_URL: 'postgres://localhost/test',
+        JWT_SECRET: 'test-only',
+        BETTER_AUTH_URL: dashboardUrl,
+      })).toThrow('Invalid configuration');
+    }
+  );
+
   describe('loadEnvironmentConfig', () => {
     it('should load configuration with default values', () => {
       const mockEnv: Bindings = makeTestEnv({ ENVIRONMENT: 'development', JWT_ISSUER: 'https://test.oauth-mcp-gateway.com', CORS_ORIGINS: 'http://localhost:3000,https://example.com' });

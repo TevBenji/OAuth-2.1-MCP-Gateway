@@ -7,12 +7,13 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { sql } from 'drizzle-orm';
+import { authorizationCodes, oauthClients } from '@oauth-mcp-gateway/db';
 import app from '../../src/index';
 import { JWTService, JWT_CONFIG } from '../../src/services/oauth/jwt';
 import { generateCodeVerifier, createS256CodeChallenge } from '../../src/services/oauth/pkce';
 import { MCPServerRegistry } from '../../src/services/mcp/registry';
 import { PgMcpServerDatabase } from '../../src/storage/pg-mcp-server-database';
-import { PgAuthorizationCodeStorage } from '../../src/storage/pg-authorization-code-storage';
 import { AuditService } from '../../src/services/security/audit';
 import { makeTestEnv } from '../helpers/env';
 import { getTestDb, createTenant } from '../helpers/db';
@@ -159,30 +160,26 @@ describe('End-to-End OAuth 2.1 Flow with Real MCP Servers', () => {
       });
     });
 
-    it('should reject expired authorization code', async () => {
+    it.each(['expired', 'plain', 'unlinked'])('rejects %s authorization codes', async kind => {
       const client = await registerTestClient(testEnv);
       const verifier = generateCodeVerifier();
       const challenge = await createS256CodeChallenge(verifier);
 
-      // Store a code that expired in the past, directly through the storage layer
-      const codeStorage = new PgAuthorizationCodeStorage(getTestDb().db, 'default');
-      const expiredCode = 'auth_expiredcode1234567890';
-      await codeStorage.storeCode(
-        expiredCode,
-        client.client_id,
-        client.redirect_uri,
-        'demo-user-id',
-        ['mcp:tools:read'],
-        Date.now() - 1000, // already expired
-        challenge,
-        'S256'
-      );
+      const code = 'auth_oldcode';
+      await testEnv.DB.insert(authorizationCodes).values({
+        code, clientId: client.client_id, redirectUri: client.redirect_uri,
+        userId: 'unlinked-user', tenantId: tokenTenantId, scope: 'mcp:tools:read',
+        codeChallenge: challenge,
+        // The database can contain legacy methods even though new rows require S256.
+        codeChallengeMethod: kind === 'plain' ? sql`'plain'` : 'S256',
+        expiresAt: new Date(Date.now() + (kind === 'expired' ? -1000 : 60_000)),
+      });
 
       const res = await app.request(
         '/oauth/token',
         form({
           grant_type: 'authorization_code',
-          code: expiredCode,
+          code,
           redirect_uri: client.redirect_uri,
           client_id: client.client_id,
           code_verifier: verifier,
@@ -191,10 +188,23 @@ describe('End-to-End OAuth 2.1 Flow with Real MCP Servers', () => {
       );
 
       expect(res.status).toBe(400);
-      expect(await res.json()).toMatchObject({
-        error: 'invalid_grant',
-        error_description: 'Invalid or expired authorization code',
+      expect(await res.json()).toMatchObject({ error: 'invalid_grant' });
+    });
+
+    it('rejects an approved code when the client has lost a scope', async () => {
+      const client = await registerTestClient(testEnv);
+      const verifier = generateCodeVerifier();
+      const code = await getAuthorizationCode(testEnv, {
+        client_id: client.client_id, redirect_uri: client.redirect_uri,
+        code_challenge: await createS256CodeChallenge(verifier),
       });
+      await testEnv.DB.update(oauthClients).set({ scope: 'mcp:tools:read' });
+      const response = await app.request('/oauth/token', form({
+        grant_type: 'authorization_code', code, redirect_uri: client.redirect_uri,
+        client_id: client.client_id, code_verifier: verifier,
+      }), testEnv);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error: 'invalid_grant' });
     });
 
     it('should not allow an authorization code to be redeemed twice', async () => {

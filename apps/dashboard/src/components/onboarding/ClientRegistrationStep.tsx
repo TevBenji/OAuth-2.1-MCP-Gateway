@@ -15,6 +15,7 @@ interface ClientRegistrationStepProps {
 export interface ClientData {
   name: string;
   redirectUris: string[];
+  scope?: string;
   description?: string;
   applicationType: 'web' | 'native' | 'spa';
 }
@@ -228,6 +229,19 @@ export function ClientRegistrationStep({ onNext, onBack }: ClientRegistrationSte
                   {errors.redirectUris}
                 </p>
               )}
+            </div>
+
+            <div>
+              <label htmlFor="scope" className="mb-2 block text-sm font-medium text-wise-gray-700">
+                Allowed scopes (space-separated)
+              </label>
+              <input
+                id="scope"
+                className="input-wise"
+                value={formData.scope ?? ''}
+                onChange={event => setFormData({ ...formData, scope: event.target.value })}
+                placeholder="mcp:tools:read mcp:resources:read"
+              />
             </div>
 
             {/* Description */}

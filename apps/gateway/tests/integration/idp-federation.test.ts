@@ -123,6 +123,18 @@ describe('IdP Federation Integration Tests', () => {
       expect(authUrl).toContain('code_challenge_method=S256');
     });
 
+    it('refuses to forward a legacy PKCE method to an identity provider', () => {
+      expect(() => new OIDCFederationService().buildAuthorizationUrl(mockOIDCConfig, {
+        idp_id: mockOIDCConfig.idp_id,
+        tenant_id: mockOIDCConfig.tenant_id,
+        redirect_uri: 'https://gateway.example.com/callback',
+        state: 'state123',
+        code_challenge: 'challenge123',
+        // @ts-expect-error Legacy input must be rejected at runtime too.
+        code_challenge_method: 'plain',
+      })).toThrow('S256');
+    });
+
     it('should exchange authorization code for tokens', async () => {
       const oidcService = new OIDCFederationService();
 

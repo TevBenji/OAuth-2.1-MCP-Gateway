@@ -11,6 +11,7 @@ export function makeTestEnv(overrides: Partial<Bindings> = {}): Bindings {
   return {
     ENVIRONMENT: 'development',
     JWT_ISSUER: 'http://localhost:8787',
+    BETTER_AUTH_URL: 'http://localhost:3000',
     JWT_SECRET: 'test-secret-key-for-testing-only-0123456789',
     TENANT_ID: 'default',
     CORS_ORIGINS: 'http://localhost:3000',

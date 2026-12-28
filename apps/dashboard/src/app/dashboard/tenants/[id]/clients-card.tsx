@@ -46,6 +46,7 @@ export function ClientsCard({
       const result = await createClient(tenantId, {
         client_name: String(form.get('client_name') ?? ''),
         redirect_uris: redirectUris,
+        scope: String(form.get('scope') ?? '').trim() || undefined,
         token_endpoint_auth_method: String(form.get('token_endpoint_auth_method') ?? 'client_secret_basic'),
       });
       setShowCreate(false);
@@ -146,6 +147,12 @@ export function ClientsCard({
               className='input-wise w-full font-mono text-sm'
               placeholder={'https://example.com/callback'}
             />
+          </div>
+          <div>
+            <label htmlFor='scope' className='mb-1 block text-sm font-medium text-wise-gray-700'>
+              Allowed scopes (space-separated)
+            </label>
+            <input id='scope' name='scope' className='input-wise w-full' placeholder='mcp:tools:read mcp:resources:read' />
           </div>
           <div>
             <label className='block text-sm font-medium text-wise-gray-700 mb-1'>

@@ -14,6 +14,7 @@ import {
   uniqueIndex,
   primaryKey,
 } from 'drizzle-orm/pg-core';
+import { user } from './auth-schema.js';
 
 const uuid = () => crypto.randomUUID();
 const createdAt = () => timestamp('created_at', { withTimezone: true }).defaultNow().notNull();
@@ -49,6 +50,8 @@ export const users = pgTable(
   'users',
   {
     userId: text('user_id').primaryKey().$defaultFn(uuid),
+    // Provisioned explicitly. A matching email address never confers membership.
+    dashboardUserId: text('dashboard_user_id').references(() => user.id, { onDelete: 'set null' }),
     tenantId: text('tenant_id')
       .notNull()
       .references(() => tenants.tenantId, { onDelete: 'cascade' }),
@@ -71,6 +74,7 @@ export const users = pgTable(
     index('idx_users_email').on(t.email),
     // one account per email per tenant
     uniqueIndex('uq_users_tenant_email').on(t.tenantId, t.email),
+    uniqueIndex('uq_users_tenant_dashboard_user').on(t.tenantId, t.dashboardUserId),
   ]
 );
 
@@ -110,6 +114,21 @@ export const oauthClients = pgTable(
     updatedAt: updatedAt(),
   },
   t => [index('idx_oauth_clients_tenant_id').on(t.tenantId)]
+);
+
+export const authorizationRequests = pgTable(
+  'authorization_requests',
+  {
+    requestId: text('request_id').primaryKey(),
+    tenantId: text('tenant_id').notNull().references(() => tenants.tenantId, { onDelete: 'cascade' }),
+    clientId: text('client_id').notNull().references(() => oauthClients.clientId, { onDelete: 'cascade' }),
+    redirectUri: text('redirect_uri').notNull(),
+    scope: text('scope').notNull(),
+    state: text('state').notNull(),
+    codeChallenge: text('code_challenge').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  t => [index('idx_authorization_requests_expires_at').on(t.expiresAt)]
 );
 
 export const authorizationCodes = pgTable(

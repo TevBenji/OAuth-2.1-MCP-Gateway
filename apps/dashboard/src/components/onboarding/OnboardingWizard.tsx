@@ -10,6 +10,7 @@ import { ClientRegistrationStep, ClientData } from './ClientRegistrationStep';
 import { TestIntegrationStep } from './TestIntegrationStep';
 import { CompletionStep } from './CompletionStep';
 import { registerOnboardingClient, registerOnboardingServers } from '@/app/onboarding/actions';
+import type { ClientRegistration } from '@/lib/gateway';
 
 const STEPS: Step[] = [
   { id: 'welcome', label: 'Welcome', description: 'Introduction' },
@@ -21,8 +22,7 @@ const STEPS: Step[] = [
 
 export function OnboardingWizard() {
   const [currentStep, setCurrentStep] = useState(1);
-  const [clientId, setClientId] = useState<string | null>(null);
-  const [clientSecret, setClientSecret] = useState<string | undefined>(undefined);
+  const [client, setClient] = useState<ClientRegistration | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
@@ -52,11 +52,11 @@ export function OnboardingWizard() {
       const registration = await registerOnboardingClient({
         client_name: data.name,
         redirect_uris: data.redirectUris,
+        scope: data.scope?.trim() || undefined,
         token_endpoint_auth_method:
           data.applicationType === 'web' ? 'client_secret_basic' : 'none',
       });
-      setClientId(registration.client_id);
-      setClientSecret(registration.client_secret);
+      setClient(registration);
       setCurrentStep(4);
     } catch {
       setError('Failed to register the OAuth client. Is the gateway running?');
@@ -119,13 +119,14 @@ export function OnboardingWizard() {
             />
           )}
 
-          {currentStep === 4 && clientId && (
+          {currentStep === 4 && client && (
             <TestIntegrationStep
               key="test"
               onNext={() => setCurrentStep(5)}
               onBack={handleBack}
-              clientId={clientId}
-              clientSecret={clientSecret}
+              clientId={client.client_id}
+              clientSecret={client.client_secret}
+              scope={client.scope}
             />
           )}
 

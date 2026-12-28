@@ -14,17 +14,16 @@ container and a Postgres database run.
 
 ## Features
 
-- **OAuth 2.1 authorization server** — PKCE required (S256), authorization
-  code + refresh token grants with rotation, RFC 7591 dynamic client
-  registration, RFC 8414 discovery, RFC 8707 resource indicators
+- **OAuth authorization** requires S256 PKCE, sign-in and explicit consent from
+  an active tenant member. Clients can request only registered scopes. Refresh
+  token issuance and rotation require the `refresh_token` grant.
 - **MCP reverse proxy** — routes `/mcp/:serverId/*` to registered upstream
   MCP servers behind Bearer-JWT auth and scope checks
-- **Multi-tenant** — tenants, per-tenant OAuth clients, MCP servers, and
-  API keys, with parameterized tenant isolation in every query
+- **Multi-tenant** — tenant memberships, OAuth clients, MCP servers, and API keys
 - **Audit logging** — structured, compliance-taggable audit trail with
   retention policies
 - **Admin dashboard** — Next.js UI for tenants, clients, MCP servers, audit
-  logs, and analytics, authenticated with email/password (better-auth)
+  logs, and analytics. Access requires an explicitly listed Better Auth user ID.
 - **Rate limiting** and session management out of the box — in-memory
   counters per process by default, or Postgres-backed shared counters and IP
   blocks across replicas (`RATE_LIMIT_STORAGE=postgres`)
@@ -34,23 +33,35 @@ container and a Postgres database run.
 ```bash
 git clone https://github.com/TevBenji/OAuth-2.1-MCP-Gateway.git
 cd OAuth-2.1-MCP-Gateway
-docker compose up
+docker compose up -d
 ```
 
 - Gateway: http://localhost:8787 (`/health`, discovery at
   `/.well-known/oauth-authorization-server`)
-- Dashboard: http://localhost:3000 — sign up to create the first admin
-  account, then walk through the onboarding wizard
+- Dashboard and consent page at http://localhost:3000
 
-Register an OAuth client and run a PKCE flow:
+Sign up at http://localhost:3000/sign-up. This creates a login only. An operator
+links the verified Better Auth account ID to `users.dashboard_user_id` on an
+active member of the gateway's tenant. Dashboard administrators are assigned
+separately through `DASHBOARD_ADMIN_USER_IDS`. See the
+[account setup instructions](docs/quickstart.md#grant-access).
+
+**Upgrading an existing installation?** [Review client scopes](docs/deployment.md#review-existing-client-scopes)
+before rollout. Registrations with no scopes need an explicit grant before
+they can request permissions.
+
+Register a client with read scopes for the local example.
 
 ```bash
 curl -X POST http://localhost:8787/oauth/register \
   -H "Content-Type: application/json" \
-  -d '{"redirect_uris": ["http://localhost:3000/callback"], "client_name": "my-client", "token_endpoint_auth_method": "none"}'
+  -d '{"redirect_uris":["http://localhost:3000/"],"client_name":"my-client","token_endpoint_auth_method":"none","scope":"mcp:tools:read mcp:resources:read","grant_types":["authorization_code"]}'
 ```
 
-See [docs/quickstart.md](docs/quickstart.md) for the full flow.
+Open the authorization request in a browser. After sign-in, review the client,
+return address and permissions. **Approve** issues one code. **Deny** returns
+`access_denied`. The [quickstart](docs/quickstart.md) includes the exchange
+and a client configured for refresh tokens.
 
 ## Development
 
@@ -63,8 +74,10 @@ pnpm dev                     # gateway on :8787 (migrations run at boot)
 pnpm --filter @oauth-mcp-gateway/dashboard dev   # dashboard on :3000
 ```
 
-Copy `.env.example` to `.env` and adjust as needed. Run the test suite with
-`pnpm test` (needs the Postgres container).
+Load the settings in [.env.example](.env.example) into the environment for
+each service. Run the two development servers in separate terminals. Set
+`TEST_DATABASE_URL` to a disposable PostgreSQL database before running
+`pnpm test`. The suite deletes tenant data.
 
 ## Repository layout
 
@@ -96,9 +109,11 @@ Step-by-step in [docs/deployment.md](docs/deployment.md).
 | `JWT_ISSUER` | gateway | Public base URL of the gateway |
 | `CORS_ORIGINS` | gateway | Comma-separated allowed origins |
 | `ADMIN_TOKEN` | gateway | Service token for `/admin/api/*` (required in production) |
+| `BETTER_AUTH_URL` | both | The same public dashboard URL on both services. Use HTTPS in production. |
 | `BETTER_AUTH_SECRET` | dashboard | Session signing secret |
 | `GATEWAY_URL` / `GATEWAY_ADMIN_TOKEN` | dashboard | How the dashboard reaches the gateway |
-| `DASHBOARD_ALLOW_SIGNUP` | dashboard | Allow account creation (disable after first admin) |
+| `DASHBOARD_ADMIN_USER_IDS` | dashboard | Comma-separated Better Auth user IDs with administrator access. Empty grants nobody access. |
+| `DASHBOARD_ALLOW_SIGNUP` | dashboard | Allow new logins to be created. No permissions are granted on sign-up. |
 
 Full list in [.env.example](.env.example).
 

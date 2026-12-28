@@ -2,6 +2,7 @@
  * Environment configuration, validated at startup.
  */
 import { z } from 'zod';
+import { isValidDashboardUrl } from '@oauth-mcp-gateway/db';
 
 const ConfigSchema = z
   .object({
@@ -10,6 +11,10 @@ const ConfigSchema = z
     DATABASE_URL: z.string().min(1),
     JWT_SECRET: z.string().min(1),
     JWT_ISSUER: z.string().url().default('http://localhost:8787'),
+    BETTER_AUTH_URL: z
+      .string()
+      .optional()
+      .transform(value => value?.trim() || 'http://localhost:3000'),
     CORS_ORIGINS: z.string().default('http://localhost:3000'),
     /** Bearer token required for /admin/api/* (the dashboard's service token). */
     ADMIN_TOKEN: z.string().optional(),
@@ -18,6 +23,10 @@ const ConfigSchema = z
     UPSTREAM_HMAC_SECRETS: z.string().optional(),
     /** 'postgres' shares rate-limit counters and IP blocks across replicas. */
     RATE_LIMIT_STORAGE: z.enum(['memory', 'postgres']).default('memory'),
+  })
+  .refine(c => isValidDashboardUrl(c.BETTER_AUTH_URL, c.ENVIRONMENT), {
+    path: ['BETTER_AUTH_URL'],
+    message: 'Use HTTPS without credentials, except HTTP on local development hosts',
   })
   .refine(c => c.ENVIRONMENT !== 'production' || c.JWT_SECRET.length >= 32, {
     message: 'JWT_SECRET must be at least 32 characters in production',

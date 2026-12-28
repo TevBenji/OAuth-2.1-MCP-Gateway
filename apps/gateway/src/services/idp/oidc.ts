@@ -86,7 +86,10 @@ export class OIDCFederationService {
       params.set('nonce', request.nonce);
     }
 
-    if (request.code_challenge && request.code_challenge_method) {
+    if (request.code_challenge !== undefined || request.code_challenge_method !== undefined) {
+      if (!request.code_challenge || request.code_challenge_method !== 'S256') {
+        throw new IdPError(IdPErrorCode.INVALID_CONFIGURATION, 'PKCE requires an S256 challenge');
+      }
       params.set('code_challenge', request.code_challenge);
       params.set('code_challenge_method', request.code_challenge_method);
     }

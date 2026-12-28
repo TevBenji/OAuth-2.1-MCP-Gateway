@@ -10,6 +10,8 @@ import { and, count, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { apiKeys, auditLogs, oauthClients, tenants } from '@oauth-mcp-gateway/db';
 import { Bindings } from '../../types/bindings';
+import { ClientRegistrationRequestSchema } from '../../types/oauth';
+import { validateClientRegistrationRequest } from '../oauth/register';
 import { ClientService } from '../../services/oauth/client';
 import { TenantService } from '../../services/tenant/isolation';
 import { PgMcpServerDatabase } from '../../storage/pg-mcp-server-database';
@@ -174,13 +176,13 @@ app.get('/tenants/:id/clients', async c => {
 
 app.post('/tenants/:id/clients', async c => {
   const tenantId = c.req.param('id');
-  const body = await c.req.json().catch(() => ({}));
-  if (!Array.isArray(body.redirect_uris) || body.redirect_uris.length === 0) {
-    return c.json({ error: 'redirect_uris is required' }, 400);
-  }
+  const registration = ClientRegistrationRequestSchema.safeParse(await c.req.json().catch(() => null));
+  if (!registration.success) return c.json({ error: 'Invalid client registration' }, 400);
+  const error = validateClientRegistrationRequest(registration.data);
+  if (error) return c.json(error, 400);
   try {
     const service = new ClientService(c.env.DB);
-    const response = await service.registerClient(body, tenantId);
+    const response = await service.registerClient(registration.data, tenantId);
     return c.json(response, 201);
   } catch (error) {
     console.error('Error creating OAuth client:', error);

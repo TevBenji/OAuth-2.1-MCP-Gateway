@@ -89,7 +89,7 @@ export const registerClient = async (c: Context) => {
 /**
  * Validate client registration request for security compliance
  */
-function validateClientRegistrationRequest(request: ClientRegistrationRequest): OAuthError | null {
+export function validateClientRegistrationRequest(request: ClientRegistrationRequest): OAuthError | null {
   // Validate redirect URIs
   for (const uri of request.redirect_uris) {
     if (!isValidRedirectUri(uri)) {
@@ -164,7 +164,7 @@ function validateClientRegistrationRequest(request: ClientRegistrationRequest): 
 /**
  * Validate redirect URI according to OAuth 2.1 security requirements
  */
-function isValidRedirectUri(uri: string): boolean {
+export function isValidRedirectUri(uri: string): boolean {
   // Reject dangerous schemes immediately
   // eslint-disable-next-line no-script-url -- literal used only to reject the scheme
   const dangerousSchemes = ['javascript:', 'data:', 'vbscript:', 'file:'];
@@ -238,7 +238,7 @@ function isValidRedirectUri(uri: string): boolean {
 /**
  * Validate scope string format
  */
-function isValidScopeString(scope: string): boolean {
+export function isValidScopeString(scope: string): boolean {
   // Scope must be space-separated tokens
   const scopes = scope.split(' ');
   

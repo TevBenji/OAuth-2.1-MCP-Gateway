@@ -1,9 +1,10 @@
 import { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { v4 as uuidv4 } from 'uuid';
+import { getActiveGrantClient, isActiveGrant } from '@oauth-mcp-gateway/db';
 import type { Bindings } from '../../types/bindings';
 import { validatePKCE } from '../../services/oauth/pkce';
-import { JWTService, TokenClaims, TokenType, JWT_CONFIG } from '../../services/oauth/jwt';
+import { JWTService, TokenClaims, JWT_CONFIG } from '../../services/oauth/jwt';
 import { getJWTService } from '../../services/oauth/jwt-factory';
 import { PgAuthorizationCodeStorage } from '../../storage/pg-authorization-code-storage';
 import { PgRefreshTokenStorage, type RefreshTokenData } from '../../storage/pg-refresh-token-storage';
@@ -35,7 +36,7 @@ export interface TokenResponse {
  * Handles token exchange requests including authorization code grants and refresh tokens
  *
  * Security Enhancements:
- * - Uses D1 database for token storage (replaces in-memory)
+ * - Uses PostgreSQL for token storage
  * - Validates PKCE challenge from stored authorization code
  * - Atomic operations prevent token reuse
  * - Refresh token rotation
@@ -167,19 +168,25 @@ async function handleAuthorizationCodeGrant(
 
   // Validate PKCE: when the authorization code was created, the code challenge should have been stored
   // Now we need to validate the provided code_verifier against that original challenge
-  if (!codeData.codeChallenge || !codeData.challengeMethod) {
+  if (!codeData.codeChallenge || codeData.challengeMethod !== 'S256') {
     return c.json(
-      { error: 'invalid_grant', error_description: 'Missing PKCE challenge data' },
+      { error: 'invalid_grant', error_description: 'Missing or unsupported PKCE challenge data' },
       400
     );
   }
 
-  const isValid = await validatePKCE(request.code_verifier, codeData.codeChallenge, codeData.challengeMethod as 'S256' | 'plain');
+  const isValid = await validatePKCE(request.code_verifier, codeData.codeChallenge, codeData.challengeMethod);
   if (!isValid) {
     return c.json(
       { error: 'invalid_grant', error_description: 'Invalid PKCE verification' },
       400
     );
+  }
+
+  const tenantId = c.env.TENANT_ID || 'default';
+  const client = await getActiveGrantClient(c.env.DB, tenantId, codeData, 'authorization_code');
+  if (!client) {
+    return c.json({ error: 'invalid_grant', error_description: 'Authorization is no longer valid' }, 400);
   }
 
   // Generate access token
@@ -189,34 +196,32 @@ async function handleAuthorizationCodeGrant(
     audience: codeData.clientId, // Or resource server identifier for RFC 8707
     scopes: codeData.scopes.join(' '),
     expiresIn: JWT_CONFIG.ACCESS_TOKEN_LIFETIME,
-    tenantId: c.env?.TENANT_ID || 'default',
+    tenantId,
     userId: codeData.userId,
     // Add resource indicators if needed per RFC 8707
     resourceIndicators: ['default-resource'],
     mcpPermissions: codeData.scopes // Map scopes to MCP permissions
   } as TokenClaims);
 
-  // Generate refresh token
-  const refreshToken = `refresh_${uuidv4().replace(/-/g, '')}`;
-  const refreshTokenExpiry = Date.now() + (JWT_CONFIG.REFRESH_TOKEN_LIFETIME * 1000); // 30 days
-
-  await refreshTokenStorage.storeRefreshToken(
-    refreshToken,
-    accessToken,
-    codeData.clientId,
-    codeData.userId,
-    codeData.scopes,
-    refreshTokenExpiry
-  );
-
-  // Create response
   const response: TokenResponse = {
     access_token: accessToken,
     token_type: 'Bearer',
     expires_in: JWT_CONFIG.ACCESS_TOKEN_LIFETIME,
-    refresh_token: refreshToken,
     scope: codeData.scopes.join(' ')
   };
+
+  if (isActiveGrant(client, 'refresh_token')) {
+    const refreshToken = `refresh_${uuidv4().replace(/-/g, '')}`;
+    await refreshTokenStorage.storeRefreshToken(
+      refreshToken,
+      accessToken,
+      codeData.clientId,
+      codeData.userId,
+      codeData.scopes,
+      Date.now() + JWT_CONFIG.REFRESH_TOKEN_LIFETIME * 1000
+    );
+    response.refresh_token = refreshToken;
+  }
 
   // Set proper headers
   c.header('Cache-Control', 'no-store');
@@ -293,6 +298,10 @@ async function handleRefreshTokenGrant(
       { error: 'invalid_grant', error_description: 'Client ID does not match the one associated with the refresh token' },
       400
     );
+  }
+
+  if (!(await getActiveGrantClient(c.env.DB, tenantId, refreshTokenData, 'refresh_token'))) {
+    return invalidGrant();
   }
 
   // Generate new access token based on original refresh token data

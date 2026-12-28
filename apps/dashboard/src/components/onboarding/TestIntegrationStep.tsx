@@ -13,6 +13,7 @@ interface TestIntegrationStepProps {
   onBack: () => void;
   clientId: string;
   clientSecret?: string;
+  scope?: string;
 }
 
 export function TestIntegrationStep({
@@ -20,6 +21,7 @@ export function TestIntegrationStep({
   onBack,
   clientId,
   clientSecret,
+  scope,
 }: TestIntegrationStepProps) {
   const [copiedItem, setCopiedItem] = useState<string | null>(null);
 
@@ -33,19 +35,20 @@ export function TestIntegrationStep({
 curl ${GATEWAY_URL}/.well-known/oauth-authorization-server
 
 # 2. Generate PKCE code verifier and challenge
-CODE_VERIFIER=$(openssl rand -base64 32 | tr -d "=+/" | cut -c1-43)
-CODE_CHALLENGE=$(echo -n $CODE_VERIFIER | openssl dgst -binary -sha256 | base64 | tr -d "=" | tr "+/" "-_")
+CODE_VERIFIER=$(openssl rand -base64 32 | tr -d "=" | tr "/+" "_-")
+CODE_CHALLENGE=$(printf %s "$CODE_VERIFIER" | openssl dgst -binary -sha256 | base64 | tr -d "=" | tr "/+" "_-")
+STATE=$(openssl rand -hex 16)
 
 # 3. Get an authorization code (open in browser)
 echo "${GATEWAY_URL}/oauth/authorize\\
 ?client_id=${clientId}\\
 &redirect_uri=YOUR_REDIRECT_URI\\
-&response_type=code\\
-&state=random-state\\
+&response_type=code${scope ? `&scope=${encodeURIComponent(scope)}` : ''}\\
+&state=$STATE\\
 &code_challenge=$CODE_CHALLENGE\\
 &code_challenge_method=S256"
 
-# 4. Exchange the code for tokens
+# 4. Verify the returned state equals $STATE before exchanging the code
 curl -X POST "${GATEWAY_URL}/oauth/token" \\
   -H "Content-Type: application/x-www-form-urlencoded" \\
   -d "grant_type=authorization_code" \\
