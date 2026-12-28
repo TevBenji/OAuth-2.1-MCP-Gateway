@@ -8,11 +8,17 @@ import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { nextCookies } from 'better-auth/next-js';
 import { headers } from 'next/headers';
-import { createDb, authSchema } from '@oauth-mcp-gateway/db';
+import { createDb, authSchema, isValidDashboardUrl } from '@oauth-mcp-gateway/db';
+
+// Local Compose runs the optimized Next.js build with ENVIRONMENT=development.
+const environment =
+  process.env.ENVIRONMENT || (process.env.NODE_ENV === 'production' ? 'production' : 'development');
+export const dashboardUrl = process.env.BETTER_AUTH_URL?.trim() || 'http://localhost:3000';
+if (!isValidDashboardUrl(dashboardUrl, environment)) {
+  throw new Error('BETTER_AUTH_URL must use HTTPS without credentials outside local development');
+}
 
 export const { db } = createDb(process.env.DATABASE_URL ?? '');
-export const dashboardUrl = process.env.BETTER_AUTH_URL ?? 'http://localhost:3000';
-
 export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: 'pg', schema: authSchema }),
   secret: process.env.BETTER_AUTH_SECRET,

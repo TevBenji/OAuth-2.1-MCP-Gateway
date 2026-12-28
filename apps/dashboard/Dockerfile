@@ -16,6 +16,7 @@ COPY apps/dashboard apps/dashboard
 # from the runtime environment.
 ENV DATABASE_URL=postgres://build:build@localhost:5432/build
 ENV BETTER_AUTH_SECRET=build-time-secret-not-used-at-runtime
+ENV BETTER_AUTH_URL=https://dashboard.example.com
 ARG NEXT_PUBLIC_GATEWAY_URL=http://localhost:8787
 ENV NEXT_PUBLIC_GATEWAY_URL=$NEXT_PUBLIC_GATEWAY_URL
 RUN pnpm --filter "@oauth-mcp-gateway/dashboard" build

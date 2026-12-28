@@ -51,6 +51,8 @@ jobs:
         run: pnpm test
 
       - name: Build
+        env:
+          BETTER_AUTH_URL: https://dashboard.example.com
         run: pnpm build
 
       - name: Docker build (gateway)

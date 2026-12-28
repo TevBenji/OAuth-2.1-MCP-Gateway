@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import { signUp } from '@/lib/auth-client';
@@ -9,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 
 export default function SignUpPage() {
-  const router = useRouter();
+  const [accountCreated, setAccountCreated] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -24,7 +23,8 @@ export default function SignUpPage() {
       toast.error(error.message ?? 'Sign up failed (sign-up may be disabled)');
       return;
     }
-    router.push('/onboarding');
+    setPassword('');
+    setAccountCreated(true);
   }
 
   return (
@@ -36,71 +36,78 @@ export default function SignUpPage() {
         <span className='text-base font-semibold tracking-tight text-white'>MCP Gateway</span>
       </Link>
       <Card className='w-full max-w-md' padding='lg'>
-        <CardHeader className='pb-6'>
-          <CardTitle>Create account</CardTitle>
+        <CardHeader className={accountCreated ? 'pb-0' : 'pb-6'} role='status'>
+          <CardTitle>{accountCreated ? 'Account created' : 'Create account'}</CardTitle>
           <CardDescription>
-            Ask your administrator to grant access after you create your account.
+            {accountCreated
+              ? 'Ask your administrator to grant access. Once they confirm, return to the application that requested access.'
+              : 'Ask your administrator to grant access after you create your account.'}
           </CardDescription>
         </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className='space-y-4'>
-            <div>
-              <label htmlFor='name' className='mb-1 block text-sm font-medium text-wise-gray-700'>
-                Name
-              </label>
-              <input
-                id='name'
-                type='text'
-                required
-                autoComplete='name'
-                value={name}
-                onChange={e => setName(e.target.value)}
-                className='input-wise'
-              />
-            </div>
-            <div>
-              <label htmlFor='email' className='mb-1 block text-sm font-medium text-wise-gray-700'>
-                Email
-              </label>
-              <input
-                id='email'
-                type='email'
-                required
-                autoComplete='email'
-                value={email}
-                onChange={e => setEmail(e.target.value)}
-                className='input-wise'
-              />
-            </div>
-            <div>
-              <label
-                htmlFor='password'
-                className='mb-1 block text-sm font-medium text-wise-gray-700'
-              >
-                Password
-              </label>
-              <input
-                id='password'
-                type='password'
-                required
-                minLength={8}
-                autoComplete='new-password'
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-                className='input-wise'
-              />
-            </div>
-            <Button type='submit' disabled={loading} size='lg' className='w-full'>
-              {loading ? 'Creating account…' : 'Create account'}
-            </Button>
-          </form>
-          <p className='mt-4 text-center text-sm text-wise-gray-500'>
-            Already have an account?{' '}
-            <Link href='/sign-in' className='font-semibold text-wise-green-700 hover:underline'>
-              Sign in
-            </Link>
-          </p>
-        </CardContent>
+        {!accountCreated && (
+          <CardContent>
+            <form onSubmit={handleSubmit} className='space-y-4'>
+              <div>
+                <label htmlFor='name' className='mb-1 block text-sm font-medium text-wise-gray-700'>
+                  Name
+                </label>
+                <input
+                  id='name'
+                  type='text'
+                  required
+                  autoComplete='name'
+                  value={name}
+                  onChange={e => setName(e.target.value)}
+                  className='input-wise'
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor='email'
+                  className='mb-1 block text-sm font-medium text-wise-gray-700'
+                >
+                  Email
+                </label>
+                <input
+                  id='email'
+                  type='email'
+                  required
+                  autoComplete='email'
+                  value={email}
+                  onChange={e => setEmail(e.target.value)}
+                  className='input-wise'
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor='password'
+                  className='mb-1 block text-sm font-medium text-wise-gray-700'
+                >
+                  Password
+                </label>
+                <input
+                  id='password'
+                  type='password'
+                  required
+                  minLength={8}
+                  autoComplete='new-password'
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                  className='input-wise'
+                />
+              </div>
+              <Button type='submit' disabled={loading} size='lg' className='w-full'>
+                {loading ? 'Creating account…' : 'Create account'}
+              </Button>
+            </form>
+            <p className='mt-4 text-center text-sm text-wise-gray-500'>
+              Already have an account?{' '}
+              <Link href='/sign-in' className='font-semibold text-wise-green-700 hover:underline'>
+                Sign in
+              </Link>
+            </p>
+          </CardContent>
+        )}
       </Card>
     </main>
   );

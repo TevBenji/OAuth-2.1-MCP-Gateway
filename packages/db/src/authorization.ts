@@ -9,10 +9,35 @@ import {
   users,
 } from './schema.js';
 
+type GrantType = 'authorization_code' | 'refresh_token';
+
+export function isValidDashboardUrl(value: string, environment: string) {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  if (url.username || url.password) return false;
+  return (
+    url.protocol === 'https:' ||
+    (environment === 'development' &&
+      url.protocol === 'http:' &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
+  );
+}
+
+export function isActiveGrant(
+  client: Pick<typeof oauthClients.$inferSelect, 'grantTypes' | 'responseTypes'>,
+  grantType: GrantType
+) {
+  return (
+    client.grantTypes.includes(grantType) &&
+    (grantType !== 'authorization_code' || client.responseTypes.includes('code'))
+  );
+}
+
 export async function getAuthorizationClient(
   database: Pick<Db, 'select'>,
   tenantId: string,
-  clientId: string
+  clientId: string,
+  grantType: GrantType = 'authorization_code'
 ) {
   const [client] = await database
     .select({
@@ -32,15 +57,8 @@ export async function getAuthorizationClient(
         eq(oauthClients.status, 'active'),
         eq(tenants.status, 'active')
       )
-    )
-    .for('share');
-  if (
-    !client?.grantTypes.includes('authorization_code') ||
-    !client.responseTypes.includes('code')
-  ) {
-    return null;
-  }
-  return client;
+    );
+  return client && isActiveGrant(client, grantType) ? client : null;
 }
 
 export function hasRegisteredScopes(registered: string | null, requested: string[]) {
@@ -48,15 +66,17 @@ export function hasRegisteredScopes(registered: string | null, requested: string
   return requested.every(scope => scope !== '' && allowed.has(scope));
 }
 
-export async function isActiveGrant(
+export async function getActiveGrantClient(
   database: Db,
   tenantId: string,
-  grant: { clientId: string; userId: string; scopes: string[]; redirectUri?: string }
+  grant: { clientId: string; userId: string; scopes: string[]; redirectUri?: string },
+  grantType: GrantType
 ) {
-  const client = await getAuthorizationClient(database, tenantId, grant.clientId);
-  if (!client || !hasRegisteredScopes(client.scope, grant.scopes)) return false;
-  if (grant.redirectUri !== undefined && !client.redirectUris.includes(grant.redirectUri))
-    return false;
+  const client = await getAuthorizationClient(database, tenantId, grant.clientId, grantType);
+  if (!client || !hasRegisteredScopes(client.scope, grant.scopes)) return null;
+  if (grant.redirectUri !== undefined && !client.redirectUris.includes(grant.redirectUri)) {
+    return null;
+  }
 
   const [member] = await database
     .select({ userId: users.userId })
@@ -69,7 +89,7 @@ export async function isActiveGrant(
         isNotNull(users.dashboardUserId)
       )
     );
-  return Boolean(member);
+  return member ? client : null;
 }
 
 /** The session identifier comes from Better Auth on the server, never the browser form. */
@@ -91,8 +111,7 @@ export async function getAuthorizationConsent(
         gt(session.expiresAt, new Date()),
         eq(users.status, 'active')
       )
-    )
-    .for('update');
+    );
   if (!pending) return null;
 
   const { request, userId } = pending;
@@ -112,7 +131,13 @@ export async function decideAuthorization(
   decision: 'approve' | 'deny'
 ) {
   return database.transaction(async transaction => {
-    // Lock the request until deletion and code issuance commit together.
+    // Serialize decisions on this request without locking the member or their session.
+    const [pending] = await transaction
+      .select({ requestId: authorizationRequests.requestId })
+      .from(authorizationRequests)
+      .where(eq(authorizationRequests.requestId, requestId))
+      .for('update', { of: authorizationRequests });
+    if (!pending) return null;
     const consent = await getAuthorizationConsent(transaction, requestId, sessionId);
     if (!consent) return null;
     await transaction

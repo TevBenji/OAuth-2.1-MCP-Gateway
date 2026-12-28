@@ -174,6 +174,16 @@ describe('Authorization before sign-in', () => {
 });
 
 describe('Authorization consent', () => {
+  it('can display consent in a read-only transaction', async () => {
+    const { requestId } = await pendingRequest();
+    const { sessionId } = await signedInAccount(environment);
+    const consent = await database.transaction(
+      transaction => getAuthorizationConsent(transaction, requestId, sessionId),
+      { accessMode: 'read only' }
+    );
+    expect(consent?.requestId).toBe(requestId);
+  });
+
   it('cannot approve on signup alone even if the email matches a tenant user', async () => {
     const { requestId } = await pendingRequest();
     const { sessionId, email } = await signedInAccount(environment, null);

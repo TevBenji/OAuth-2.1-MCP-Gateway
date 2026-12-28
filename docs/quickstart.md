@@ -1,123 +1,152 @@
-# Quickstart Guide
+# Quickstart guide
 
-Run the OAuth 2.1 MCP Gateway locally and complete a full PKCE flow with curl.
+Run both services locally with Docker Compose. The examples use Bash, curl,
+OpenSSL, and a browser. Use a local test account and a fresh database.
 
-## Prerequisites
-
-- Docker (with Compose)
-- curl and openssl (for the PKCE example)
-
-## Step 1: Start the Stack
+## Start the stack
 
 ```bash
-git clone <repository-url>
-cd oauth-mcp-gateway
+git clone https://github.com/TevBenji/OAuth-2.1-MCP-Gateway.git
+cd OAuth-2.1-MCP-Gateway
 docker compose up -d
+curl -fsS http://localhost:8787/health
+curl -fsS http://localhost:8787/.well-known/oauth-authorization-server
 ```
 
-- Gateway: http://localhost:8787
-- Dashboard: http://localhost:3000
+Compose sets `BETTER_AUTH_URL=http://localhost:3000` on **both** the gateway
+and dashboard. The browser visits that address for Better Auth sign-in and
+consent. The gateway applies database migrations and creates the `default`
+tenant at startup.
 
-Verify:
+## Grant access
+
+1. [Create a login](http://localhost:3000/sign-up). The confirmation page
+   means the account exists. It has no tenant or administrator permissions yet.
+2. As the operator, open the local database.
+
+   ```bash
+   docker compose exec postgres psql -U gateway -d gateway
+   ```
+
+3. Look up the account you just created, replacing the example email. Verify
+   the account with its owner before granting access. Email alone is
+   insufficient proof of identity.
+
+   ```sql
+   SELECT id, name, email FROM "user" WHERE email = 'member@example.com';
+   ```
+
+4. For a **new** member, replace `VERIFIED_ACCOUNT_ID` with that ID. Check
+   that the statement returns exactly one row. For an existing tenant user,
+   use the [linking instructions](deployment.md#assign-access) instead.
+
+   ```sql
+   INSERT INTO users (user_id, tenant_id, dashboard_user_id, email, name, status)
+   SELECT gen_random_uuid()::text, 'default', id, email, name, 'active'
+   FROM "user"
+   WHERE id = 'VERIFIED_ACCOUNT_ID'
+   RETURNING user_id, tenant_id, dashboard_user_id, status;
+   ```
+
+   Exit psql with `\q`. The gateway uses `users.dashboard_user_id` to match
+   the signed-in account. Both the tenant and its member must be active.
+
+5. **Optional administrator access.** For the local dashboard, put only
+   trusted administrator IDs in `DASHBOARD_ADMIN_USER_IDS`. Use IDs from
+   `"user".id`. Recreate the dashboard and open [the dashboard](http://localhost:3000/dashboard).
+
+   ```bash
+   export DASHBOARD_ADMIN_USER_IDS='VERIFIED_ADMIN_ACCOUNT_ID'
+   docker compose up -d --no-deps --force-recreate dashboard
+   ```
+
+   This list controls administration across the dashboard. An administrator
+   still needs a tenant membership to approve a client.
+
+## Register a client
+
+This public client uses two read scopes and both supported grants. The
+dashboard home page serves as a convenient return address for this local
+exercise. A real application uses its own callback.
 
 ```bash
-curl http://localhost:8787/health
-curl http://localhost:8787/.well-known/oauth-authorization-server
-```
-
-Alternatively, for development with hot reload:
-
-```bash
-docker compose up -d postgres
-pnpm install
-pnpm dev
-```
-
-## Step 2: Register a Client
-
-Dynamic client registration (RFC 7591) via `POST /oauth/register`:
-
-```bash
-curl -s -X POST http://localhost:8787/oauth/register \
-  -H "Content-Type: application/json" \
+curl -fsS http://localhost:8787/oauth/register \
+  -H 'Content-Type: application/json' \
   -d '{
     "client_name": "Quickstart Client",
-    "redirect_uris": ["http://localhost:3000/callback"],
+    "redirect_uris": ["http://localhost:3000/"],
+    "token_endpoint_auth_method": "none",
     "grant_types": ["authorization_code", "refresh_token"],
     "response_types": ["code"],
     "scope": "mcp:tools:read mcp:resources:read"
   }'
 ```
 
-Save the `client_id` (and `client_secret`, if issued) from the response:
+Copy the returned `client_id` into the prompt in the next step. For an
+access token only, register with `"grant_types": ["authorization_code"]`.
+Omitting scopes registers no permissions.
+
+## Sign in and approve
+
+Run these commands in one terminal. Keep the verifier there. Open the printed
+URL in your browser.
 
 ```bash
-CLIENT_ID=<client_id from response>
-```
-
-## Step 3: Run the PKCE Flow
-
-Generate a PKCE verifier and challenge:
-
-```bash
+read -r -p 'Client ID: ' CLIENT_ID
 CODE_VERIFIER=$(openssl rand -hex 32)
-CODE_CHALLENGE=$(printf %s "$CODE_VERIFIER" | openssl dgst -binary -sha256 | openssl base64 -A | tr '+/' '-_' | tr -d '=')
+CODE_CHALLENGE=$(printf %s "$CODE_VERIFIER" | openssl dgst -binary -sha256 | openssl base64 -A | tr '/+' '_-' | tr -d '=')
+STATE=$(openssl rand -hex 16)
+printf 'Expected state: %s\n' "$STATE"
+echo "http://localhost:8787/oauth/authorize?response_type=code&client_id=$CLIENT_ID&redirect_uri=http%3A%2F%2Flocalhost%3A3000%2F&scope=mcp%3Atools%3Aread%20mcp%3Aresources%3Aread&state=$STATE&code_challenge=$CODE_CHALLENGE&code_challenge_method=S256"
 ```
 
-Request an authorization code from `GET /oauth/authorize`. The gateway redirects to your `redirect_uri` with `code` in the query string — capture the `Location` header:
+The gateway checks the active client, exact redirect URI (including the
+trailing slash), scopes, state and S256 challenge. An unregistered callback
+returns a local error without a redirect. A valid request opens the dashboard
+with a pending request that expires in ten minutes.
+
+Sign in with the linked account. Check the client, tenant, permissions and
+return address. **Deny** returns `access_denied` without a code. **Approve**
+returns you to the dashboard home page. Read `state` and `code` from the
+address bar. Stop if the state differs from the expected value or if the
+callback contains an error.
+
+## Exchange the code
+
+Use the code once, within five minutes, in the terminal holding the verifier.
 
 ```bash
-curl -si "http://localhost:8787/oauth/authorize?response_type=code&client_id=$CLIENT_ID&redirect_uri=http://localhost:3000/callback&scope=mcp:tools:read%20mcp:resources:read&state=xyz123&code_challenge=$CODE_CHALLENGE&code_challenge_method=S256" \
-  | grep -i '^location'
-# location: http://localhost:3000/callback?code=auth_...&state=xyz123
+read -r -p 'Authorization code: ' CODE
+curl -fsS http://localhost:8787/oauth/token \
+  --data-urlencode 'grant_type=authorization_code' \
+  --data-urlencode "code=$CODE" \
+  --data-urlencode 'redirect_uri=http://localhost:3000/' \
+  --data-urlencode "client_id=$CLIENT_ID" \
+  --data-urlencode "code_verifier=$CODE_VERIFIER"
 ```
+
+The response includes a bearer access token, its lifetime in seconds, and
+the approved scopes. Only clients with the `refresh_token` grant receive a
+refresh token. To refresh, supply the most recent token. Each successful
+refresh replaces it.
 
 ```bash
-CODE=<code from the Location header>
+read -r -s -p 'Refresh token: ' REFRESH_TOKEN
+curl -fsS http://localhost:8787/oauth/token \
+  --data-urlencode 'grant_type=refresh_token' \
+  --data-urlencode "refresh_token=$REFRESH_TOKEN" \
+  --data-urlencode "client_id=$CLIENT_ID"
 ```
 
-Exchange the code for tokens at `POST /oauth/token` (form-encoded):
+## Proxy an MCP request
+
+Replace the placeholder endpoint with a reachable MCP server before sending
+this registration. The service token below is the local Compose default.
 
 ```bash
-curl -s -X POST http://localhost:8787/oauth/token \
-  -H "Content-Type: application/x-www-form-urlencoded" \
-  -d "grant_type=authorization_code" \
-  -d "code=$CODE" \
-  -d "redirect_uri=http://localhost:3000/callback" \
-  -d "client_id=$CLIENT_ID" \
-  -d "code_verifier=$CODE_VERIFIER"
-```
-
-Response:
-
-```json
-{
-  "access_token": "eyJ...",
-  "token_type": "Bearer",
-  "expires_in": 900,
-  "refresh_token": "...",
-  "scope": "mcp:tools:read mcp:resources:read"
-}
-```
-
-Refresh later with:
-
-```bash
-curl -s -X POST http://localhost:8787/oauth/token \
-  -H "Content-Type: application/x-www-form-urlencoded" \
-  -d "grant_type=refresh_token" \
-  -d "refresh_token=$REFRESH_TOKEN" \
-  -d "client_id=$CLIENT_ID"
-```
-
-## Step 4: Register an MCP Server and Proxy Requests
-
-Register an upstream MCP server through the admin API (Bearer `ADMIN_TOKEN`; the compose default is `dev-admin-token`):
-
-```bash
-curl -s -X POST http://localhost:8787/admin/api/tenants/default/servers \
-  -H "Authorization: Bearer dev-admin-token" \
-  -H "Content-Type: application/json" \
+curl -fsS http://localhost:8787/admin/api/tenants/default/servers \
+  -H 'Authorization: Bearer dev-admin-token' \
+  -H 'Content-Type: application/json' \
   -d '{
     "name": "My MCP Server",
     "endpoint_url": "https://my-mcp-server.example.com",
@@ -126,22 +155,16 @@ curl -s -X POST http://localhost:8787/admin/api/tenants/default/servers \
   }'
 ```
 
-The response includes the server's ID. Proxy MCP requests through the gateway with your access token:
+Use the server ID from registration and your current access token.
 
 ```bash
-curl -s -X POST http://localhost:8787/mcp/<serverId>/ \
+read -r -p 'Server ID: ' SERVER_ID
+read -r -s -p 'Access token: ' ACCESS_TOKEN
+curl -fsS "http://localhost:8787/mcp/$SERVER_ID/" \
   -H "Authorization: Bearer $ACCESS_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}'
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
 ```
 
-## Step 5: Use the Dashboard
-
-Open http://localhost:3000, sign up (email/password), and manage tenants, OAuth clients, MCP servers, and audit logs from the UI. The dashboard talks to the gateway's admin API using `GATEWAY_ADMIN_TOKEN`.
-
-## Next Steps
-
-- [API Reference](./api-reference.md) - Endpoint documentation
-- [Deployment Guide](./deployment.md) - Docker and Railway deployment
-- [Getting Started Tutorial](./tutorials/getting-started.md) - SDK-based integration
-- [TypeScript SDK](./sdk/typescript.md) / [Python SDK](./sdk/python.md)
+For production origins, administrator assignment, and upgrades, see the
+[deployment guide](deployment.md).

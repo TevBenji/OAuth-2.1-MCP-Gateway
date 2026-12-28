@@ -140,9 +140,9 @@ export interface TokenSet {
 /** Full authorization-code + PKCE flow; returns the issued tokens. */
 export async function completeOAuthFlow(
   env: Bindings,
-  options: { scope?: string } = {}
+  options: { scope?: string; grantTypes?: string[] } = {}
 ): Promise<TokenSet & { client: RegisteredClient }> {
-  const client = await registerTestClient(env);
+  const client = await registerTestClient(env, { grant_types: options.grantTypes });
   const verifier = generateCodeVerifier();
   const challenge = await createS256CodeChallenge(verifier);
   const code = await getAuthorizationCode(env, {

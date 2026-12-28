@@ -1,10 +1,10 @@
 import { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { v4 as uuidv4 } from 'uuid';
-import { isActiveGrant } from '@oauth-mcp-gateway/db';
+import { getActiveGrantClient, isActiveGrant } from '@oauth-mcp-gateway/db';
 import type { Bindings } from '../../types/bindings';
 import { validatePKCE } from '../../services/oauth/pkce';
-import { JWTService, TokenClaims, TokenType, JWT_CONFIG } from '../../services/oauth/jwt';
+import { JWTService, TokenClaims, JWT_CONFIG } from '../../services/oauth/jwt';
 import { getJWTService } from '../../services/oauth/jwt-factory';
 import { PgAuthorizationCodeStorage } from '../../storage/pg-authorization-code-storage';
 import { PgRefreshTokenStorage, type RefreshTokenData } from '../../storage/pg-refresh-token-storage';
@@ -184,7 +184,8 @@ async function handleAuthorizationCodeGrant(
   }
 
   const tenantId = c.env.TENANT_ID || 'default';
-  if (!await isActiveGrant(c.env.DB, tenantId, codeData)) {
+  const client = await getActiveGrantClient(c.env.DB, tenantId, codeData, 'authorization_code');
+  if (!client) {
     return c.json({ error: 'invalid_grant', error_description: 'Authorization is no longer valid' }, 400);
   }
 
@@ -202,27 +203,25 @@ async function handleAuthorizationCodeGrant(
     mcpPermissions: codeData.scopes // Map scopes to MCP permissions
   } as TokenClaims);
 
-  // Generate refresh token
-  const refreshToken = `refresh_${uuidv4().replace(/-/g, '')}`;
-  const refreshTokenExpiry = Date.now() + (JWT_CONFIG.REFRESH_TOKEN_LIFETIME * 1000); // 30 days
-
-  await refreshTokenStorage.storeRefreshToken(
-    refreshToken,
-    accessToken,
-    codeData.clientId,
-    codeData.userId,
-    codeData.scopes,
-    refreshTokenExpiry
-  );
-
-  // Create response
   const response: TokenResponse = {
     access_token: accessToken,
     token_type: 'Bearer',
     expires_in: JWT_CONFIG.ACCESS_TOKEN_LIFETIME,
-    refresh_token: refreshToken,
     scope: codeData.scopes.join(' ')
   };
+
+  if (isActiveGrant(client, 'refresh_token')) {
+    const refreshToken = `refresh_${uuidv4().replace(/-/g, '')}`;
+    await refreshTokenStorage.storeRefreshToken(
+      refreshToken,
+      accessToken,
+      codeData.clientId,
+      codeData.userId,
+      codeData.scopes,
+      Date.now() + JWT_CONFIG.REFRESH_TOKEN_LIFETIME * 1000
+    );
+    response.refresh_token = refreshToken;
+  }
 
   // Set proper headers
   c.header('Cache-Control', 'no-store');
@@ -301,7 +300,7 @@ async function handleRefreshTokenGrant(
     );
   }
 
-  if (!await isActiveGrant(c.env.DB, tenantId, refreshTokenData)) {
+  if (!(await getActiveGrantClient(c.env.DB, tenantId, refreshTokenData, 'refresh_token'))) {
     return invalidGrant();
   }
 
